@@ -1,0 +1,14 @@
+                                                                     QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on parcels p  (cost=1284.65..48213.90 rows=1188 width=48) (actual time=18.442..2417.883 rows=1204 loops=1)
+   Recheck Cond: (p.geom && '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
+   Filter: st_intersects(p.geom, '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
+   Rows Removed by Filter: 41892
+   Heap Blocks: exact=18734 lossy=2411
+   Buffers: shared hit=6122 read=14201
+   ->  Bitmap Index Scan on parcels_geom_idx  (cost=0.00..1282.19 rows=1188 width=0) (actual time=14.902..14.903 rows=43096 loops=1)
+         Index Cond: (p.geom && '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
+         Buffers: shared hit=12 read=98
+ Planning Time: 0.412 ms
+ Execution Time: 2419.104 ms
+(11 rows)

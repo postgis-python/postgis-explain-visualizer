@@ -1,0 +1,27 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Seq Scan",
+      "Parallel Aware": false,
+      "Relation Name": "sensor_readings",
+      "Alias": "r",
+      "Startup Cost": 0.0,
+      "Total Cost": 88412.76,
+      "Plan Rows": 4271,
+      "Plan Width": 56,
+      "Actual Startup Time": 2.117,
+      "Actual Total Time": 4915.883,
+      "Actual Rows": 88,
+      "Actual Loops": 1,
+      "Filter": "st_dwithin(st_transform(r.geom, 4326), '0101000020E610000091ED7C3F355E52C0022B8716D9CE4440'::geometry, '0.01'::double precision)",
+      "Rows Removed by Filter": 1281304,
+      "Shared Hit Blocks": 2841,
+      "Shared Read Blocks": 21197,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0
+    },
+    "Planning Time": 0.208,
+    "Triggers": [],
+    "Execution Time": 4915.941
+  }
+]

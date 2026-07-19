@@ -1,0 +1,17 @@
+                                                                QUERY PLAN
+--------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=0.00..1842931.00 rows=1284 width=64) (actual time=12.884..9184.221 rows=3812 loops=1)
+   Join Filter: st_contains(z.geom, p.geom)
+   Rows Removed by Join Filter: 10083988
+   Buffers: shared hit=884210
+   ->  Seq Scan on zones z  (cost=0.00..12.42 rows=42 width=32) (actual time=0.014..0.061 rows=42 loops=1)
+         Buffers: shared hit=8
+   ->  Materialize  (cost=0.00..8241.00 rows=240190 width=32) (actual time=0.001..112.884 rows=240190 loops=42)
+         Buffers: shared hit=884202
+         ->  Seq Scan on parcels p  (cost=0.00..7040.00 rows=240190 width=32) (actual time=0.021..184.402 rows=240190 loops=1)
+               Filter: (st_area(p.geom) > '500'::double precision)
+               Rows Removed by Filter: 41288
+               Buffers: shared hit=21050
+ Planning Time: 0.331 ms
+ Execution Time: 9185.442 ms
+(14 rows)

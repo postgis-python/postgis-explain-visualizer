@@ -1,0 +1,73 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Aggregate",
+      "Strategy": "Plain",
+      "Partial Mode": "Simple",
+      "Parallel Aware": false,
+      "Startup Cost": 402.18,
+      "Total Cost": 402.19,
+      "Plan Rows": 1,
+      "Plan Width": 8,
+      "Actual Startup Time": 3.914,
+      "Actual Total Time": 3.915,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 141,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Bitmap Heap Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Relation Name": "parcels",
+          "Alias": "p",
+          "Startup Cost": 9.62,
+          "Total Cost": 399.93,
+          "Plan Rows": 903,
+          "Plan Width": 0,
+          "Actual Startup Time": 0.402,
+          "Actual Total Time": 3.741,
+          "Actual Rows": 874,
+          "Actual Loops": 1,
+          "Recheck Cond": "(p.geom && st_expand('0101000020110F00007B14AE47E1BA5AC13333333333B35141'::geometry, '250'::double precision))",
+          "Filter": "st_dwithin(p.geom, '0101000020110F00007B14AE47E1BA5AC13333333333B35141'::geometry, '250'::double precision)",
+          "Rows Removed by Filter": 61,
+          "Exact Heap Blocks": 128,
+          "Lossy Heap Blocks": 0,
+          "Heap Blocks Exact": 128,
+          "Shared Hit Blocks": 141,
+          "Shared Read Blocks": 0,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Plans": [
+            {
+              "Node Type": "Bitmap Index Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Index Name": "parcels_geom_idx",
+              "Startup Cost": 0.0,
+              "Total Cost": 9.39,
+              "Plan Rows": 903,
+              "Plan Width": 0,
+              "Actual Startup Time": 0.281,
+              "Actual Total Time": 0.281,
+              "Actual Rows": 935,
+              "Actual Loops": 1,
+              "Index Cond": "(p.geom && st_expand('0101000020110F00007B14AE47E1BA5AC13333333333B35141'::geometry, '250'::double precision))",
+              "Shared Hit Blocks": 13,
+              "Shared Read Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0
+            }
+          ]
+        }
+      ]
+    },
+    "Planning Time": 0.196,
+    "Triggers": [],
+    "Execution Time": 3.968
+  }
+]
