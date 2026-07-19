@@ -28,7 +28,7 @@ def test_reads_a_file_and_reports_findings(capsys: pytest.CaptureFixture[str]) -
     assert code == 0
     assert err == ""
     assert "missing-gist-index" in out
-    assert "CREATE INDEX CONCURRENTLY buildings_geom_idx" in out
+    assert "CREATE INDEX CONCURRENTLY parcels_noidx_geom_idx" in out
 
 
 def test_reads_from_stdin_by_default(
@@ -53,16 +53,16 @@ def test_json_output_is_machine_readable(capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_markdown_output(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, _ = run(capsys, str(EXAMPLES / "zone_join.txt"), "--format", "markdown")
+    code, out, _ = run(capsys, str(EXAMPLES / "area_filter.txt"), "--format", "markdown")
     assert code == 0
     assert "# Spatial EXPLAIN analysis" in out
     assert "### 1." in out
 
 
 def test_no_tree_suppresses_the_plan_section(capsys: pytest.CaptureFixture[str]) -> None:
-    _, with_tree, _ = run(capsys, str(EXAMPLES / "zone_join.txt"), "--format", "markdown")
+    _, with_tree, _ = run(capsys, str(EXAMPLES / "area_filter.txt"), "--format", "markdown")
     _, without_tree, _ = run(
-        capsys, str(EXAMPLES / "zone_join.txt"), "--format", "markdown", "--no-tree"
+        capsys, str(EXAMPLES / "area_filter.txt"), "--format", "markdown", "--no-tree"
     )
     assert "## Plan" in with_tree
     assert "## Plan" not in without_tree
@@ -73,9 +73,11 @@ def test_no_tree_suppresses_the_plan_section(capsys: pytest.CaptureFixture[str])
     [
         ("missing_gist_index.json", "critical", cli.EXIT_FINDINGS),
         ("missing_gist_index.json", "warning", cli.EXIT_FINDINGS),
-        ("zone_join.txt", "critical", 0),
-        ("zone_join.txt", "warning", cli.EXIT_FINDINGS),
-        ("zone_join.txt", "info", cli.EXIT_FINDINGS),
+        ("area_filter.txt", "critical", 0),
+        ("area_filter.txt", "warning", 0),
+        ("area_filter.txt", "info", cli.EXIT_FINDINGS),
+        ("bitmap_recheck.txt", "critical", 0),
+        ("bitmap_recheck.txt", "warning", cli.EXIT_FINDINGS),
         ("healthy_dwithin.json", "info", 0),
     ],
 )
@@ -107,11 +109,11 @@ def test_disable_skips_named_rules(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_thresholds_are_configurable(capsys: pytest.CaptureFixture[str]) -> None:
-    path = str(EXAMPLES / "zone_join.txt")
+    path = str(EXAMPLES / "distance_join.txt")
     _, default, _ = run(capsys, path, "--format", "json")
-    _, tuned, _ = run(capsys, path, "--format", "json", "--nested-loop-rows", "10")
-    assert not any(f["id"] == "spatial-nested-loop" for f in json.loads(default)["findings"])
-    assert any(f["id"] == "spatial-nested-loop" for f in json.loads(tuned)["findings"])
+    _, tuned, _ = run(capsys, path, "--format", "json", "--nested-loop-rows", "100000")
+    assert any(f["id"] == "spatial-nested-loop" for f in json.loads(default)["findings"])
+    assert not any(f["id"] == "spatial-nested-loop" for f in json.loads(tuned)["findings"])
 
 
 def test_input_format_can_be_forced(capsys: pytest.CaptureFixture[str]) -> None:

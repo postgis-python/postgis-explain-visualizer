@@ -121,3 +121,48 @@ def test_guess_geometry_column_prefers_matching_qualifier() -> None:
 def test_is_column_reference(argument: str, expected: bool) -> None:
     assert spatial.is_column_reference(argument) is expected
 
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "(geom && '0101'::geometry)",                       # ST_Intersects
+        "(p.geom ~ d.geom)",                                # ST_Contains
+        "(p.geom @ z.geom)",                                # ST_Within
+        "(a.geom ~= $0)",                                   # ST_Equals
+        "(geom &&& '0101'::geometry)",                      # 3D overlap
+    ],
+)
+def test_bbox_prefilter_recognizes_every_postgis_box_operator(expression: str) -> None:
+    assert spatial.has_bbox_prefilter(expression) is True
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "(name ~~ 'zone%'::text)",       # LIKE
+        "(name !~~ 'zone%'::text)",      # NOT LIKE
+        "(name ~* 'zone'::text)",        # case-insensitive regex
+        "(tags @> '{a}'::text[])",       # array contains
+        "(tags <@ '{a}'::text[])",       # array contained by
+        "(body @@ 'cat'::tsquery)",      # text search
+        "(zone_code = 'C1'::text)",
+    ],
+)
+def test_bbox_prefilter_ignores_look_alike_operators(expression: str) -> None:
+    assert spatial.has_bbox_prefilter(expression) is False
+
+
+def test_bbox_prefilter_ignores_operators_inside_literals() -> None:
+    assert spatial.has_bbox_prefilter("(name = 'a && b'::text)") is False
+
+
+def test_spatial_columns_reads_unqualified_names() -> None:
+    """EXPLAIN drops the alias when only one relation is in scope."""
+    assert spatial.spatial_columns("st_intersects(geom, '0103'::geometry)") == ["geom"]
+    assert spatial.guess_geometry_column("st_area(geom) > '2000'", "parcels") == "geom"
+
+
+def test_spatial_columns_ignores_cast_targets_and_function_names() -> None:
+    assert spatial.spatial_columns("'0101'::geometry") == []
+    assert spatial.spatial_columns("st_centroid(shape)") == ["shape"]

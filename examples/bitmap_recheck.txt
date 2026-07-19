@@ -1,14 +1,22 @@
-                                                                     QUERY PLAN
---------------------------------------------------------------------------------------------------------------------------------------------------
- Bitmap Heap Scan on parcels p  (cost=1284.65..48213.90 rows=1188 width=48) (actual time=18.442..2417.883 rows=1204 loops=1)
-   Recheck Cond: (p.geom && '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
-   Filter: st_intersects(p.geom, '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
-   Rows Removed by Filter: 41892
-   Heap Blocks: exact=18734 lossy=2411
-   Buffers: shared hit=6122 read=14201
-   ->  Bitmap Index Scan on parcels_geom_idx  (cost=0.00..1282.19 rows=1188 width=0) (actual time=14.902..14.903 rows=43096 loops=1)
-         Index Cond: (p.geom && '0103000020E6100000010000000B000000A245B6F3FD2452C0EC51B81E856B4440'::geometry)
-         Buffers: shared hit=12 read=98
- Planning Time: 0.412 ms
- Execution Time: 2419.104 ms
-(11 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=4.31..132.28 rows=431 width=8) (actual time=0.294..3.465 rows=1097 loops=1)
+   Buffers: shared hit=543
+   ->  Seq Scan on zones z  (cost=0.00..63.00 rows=1 width=1096) (actual time=0.011..0.088 rows=1 loops=1)
+         Filter: (name = 'zone-7'::text)
+         Rows Removed by Filter: 399
+         Buffers: shared hit=58
+   ->  Bitmap Heap Scan on roads r  (cost=4.31..69.24 rows=4 width=56) (actual time=0.281..3.313 rows=1097 loops=1)
+         Filter: st_intersects(geom, z.geom)
+         Rows Removed by Filter: 2236
+         Heap Blocks: exact=466
+         Buffers: shared hit=485
+         ->  Bitmap Index Scan on roads_geom_idx  (cost=0.00..4.31 rows=4 width=0) (actual time=0.160..0.160 rows=3333 loops=1)
+               Index Cond: (geom && z.geom)
+               Buffers: shared hit=19
+ Planning:
+   Buffers: shared hit=240
+ Planning Time: 5.855 ms
+ Execution Time: 3.606 ms
+(18 rows)
+

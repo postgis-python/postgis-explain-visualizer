@@ -67,7 +67,14 @@ TRANSFORMING_FUNCTIONS: frozenset[str] = frozenset(
 )
 
 #: Bounding-box and KNN operators provided by PostGIS.
-BBOX_OPERATORS: tuple[str, ...] = ("&&", "&&&", "~", "@", "&<", "&>", "|&>", "&<|")
+#:
+#: PostGIS uses a different box operator per predicate, and which one appears in
+#: an ``Index Cond`` depends on the predicate the planner rewrote. ST_Intersects
+#: yields ``&&`` (boxes overlap), ST_Contains/ST_Covers yield ``~`` (left box
+#: contains right), ST_Within/ST_CoveredBy yield ``@`` (left box contained by
+#: right) and ST_Equals yields ``~=`` (boxes are the same). All four are
+#: GiST-indexable, so all four count as a bounding-box prefilter.
+BBOX_OPERATORS: tuple[str, ...] = ("&&", "&&&", "~", "~=", "@", "&<", "&>", "|&>", "&<|")
 KNN_OPERATORS: tuple[str, ...] = ("<->", "<#>", "<<->>", "<<#>>")
 
 #: Type names that mark a column or literal as spatial.
@@ -75,7 +82,17 @@ SPATIAL_TYPES: tuple[str, ...] = ("geometry", "geography", "raster", "box2d", "b
 
 _FUNCTION_RE = re.compile(r"\b(st_[a-z0-9_]+|_st_[a-z0-9_]+)\s*\(", re.IGNORECASE)
 _CAST_RE = re.compile(r"::\s*([a-z0-9_]+)", re.IGNORECASE)
-_COLUMN_RE = re.compile(r"\b([a-z_][a-z0-9_]*)\.([a-z_][a-z0-9_]*)\b", re.IGNORECASE)
+#: A column reference, with the ``alias.`` qualifier optional.
+#:
+#: EXPLAIN only qualifies column names when more than one relation is in scope,
+#: so a single-table plan prints ``st_intersects(geom, ...)`` and the qualifier
+#: has to be optional or that plan yields no column at all. The lookbehind keeps
+#: the match off the tail of an identifier and off cast targets (``::geometry``),
+#: and the lookahead skips function names.
+_COLUMN_RE = re.compile(
+    r"(?<![\w.:])(?:(?P<qualifier>[a-z_][a-z0-9_]*)\.)?(?P<column>[a-z_][a-z0-9_]*)\b(?!\s*\()",
+    re.IGNORECASE,
+)
 _BOUND_RE = re.compile(
     r"""^\s*(?P<op><=?)\s*
         (?P<bound>'[^']*'|[\w.$]+)
@@ -84,6 +101,22 @@ _BOUND_RE = re.compile(
 )
 _LITERAL_RE = re.compile(r"^\s*(?:'|\d|\(|-\d)")
 _LONG_HEX_RE = re.compile(r"'([0-9A-Fa-f]{40,})'")
+#: A PostGIS bounding-box operator used as a standalone token.
+#:
+#: The guards keep look-alike PostgreSQL operators out: ``~~``/``!~~`` (LIKE),
+#: ``~*`` (case-insensitive regex match), ``@>``/``<@`` (containment on arrays
+#: and ranges) and ``@@`` (text search).
+_BBOX_OPERATOR_RE = re.compile(
+    r"""
+    &&&?                 # && (overlaps) and &&& (3D overlaps)
+    | \|&>               # |&> (overlaps or is above)
+    | &<\|               # &<| (overlaps or is below)
+    | &[<>]              # &< and &> (overlaps or is left/right of)
+    | (?<![~!])~=?(?![~*=])  # ~ (contains) and ~= (same as)
+    | (?<![@<>~!])@(?![>@])  # @ (contained by)
+    """,
+    re.VERBOSE,
+)
 
 
 def abbreviate(expression: str) -> str:
@@ -112,10 +145,20 @@ def has_spatial_operator(expression: Optional[str], operators: Iterable[str]) ->
 
 
 def has_bbox_prefilter(expression: Optional[str]) -> bool:
-    """True when the expression contains an explicit ``&&``-style box test."""
-    return has_spatial_operator(expression, BBOX_OPERATORS[:1]) or bool(
-        expression and re.search(r"&&&?", expression)
-    )
+    """True when the expression contains a bounding-box operator.
+
+    Any of the GiST-indexable box operators counts, not just ``&&``: real plans
+    show ``~`` for ST_Contains, ``@`` for ST_Within and ``~=`` for ST_Equals,
+    and treating those as "no prefilter" misreads a perfectly indexed scan.
+    """
+    if not expression:
+        return False
+    return bool(_BBOX_OPERATOR_RE.search(_without_string_literals(expression)))
+
+
+def _without_string_literals(expression: str) -> str:
+    """Blank out single-quoted literals so operator scans cannot match inside them."""
+    return re.sub(r"'(?:[^']|'')*'", "''", expression)
 
 
 def has_knn_operator(expression: Optional[str]) -> bool:
@@ -283,35 +326,43 @@ def is_column_reference(argument: str) -> bool:
     return bool(re.match(r"^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$", stripped, re.IGNORECASE))
 
 
+#: Column names that conventionally hold geometry or geography in PostGIS.
+GEOMETRY_COLUMN_NAMES: frozenset[str] = frozenset(
+    {
+        "geom",
+        "geog",
+        "geometry",
+        "geography",
+        "the_geom",
+        "the_geog",
+        "shape",
+        "location",
+        "wkb_geometry",
+        "centroid",
+        "boundary",
+        "footprint",
+    }
+)
+
+
 def spatial_columns(expression: Optional[str]) -> list[str]:
-    """Qualified ``alias.column`` references that plausibly name geometry.
+    """Column references that plausibly name geometry, qualified or not.
 
     Uses the near-universal PostGIS naming conventions (``geom``, ``geog``,
     ``the_geom``, ``shape``, ``location``, ``wkb_geometry``) because EXPLAIN
-    output does not carry column types.
+    output does not carry column types. References keep whatever qualifier the
+    plan used, so ``p.geom`` and a bare ``geom`` are both returned as written.
     """
     if not expression:
         return []
     candidates: list[str] = []
-    for match in _COLUMN_RE.finditer(expression):
-        column = match.group(2).lower()
-        if column in {
-            "geom",
-            "geog",
-            "geometry",
-            "geography",
-            "the_geom",
-            "the_geog",
-            "shape",
-            "location",
-            "wkb_geometry",
-            "centroid",
-            "boundary",
-            "footprint",
-        }:
-            reference = f"{match.group(1)}.{match.group(2)}"
-            if reference not in candidates:
-                candidates.append(reference)
+    for match in _COLUMN_RE.finditer(_without_string_literals(expression)):
+        if match.group("column").lower() not in GEOMETRY_COLUMN_NAMES:
+            continue
+        qualifier = match.group("qualifier")
+        reference = f"{qualifier}.{match.group('column')}" if qualifier else match.group("column")
+        if reference not in candidates:
+            candidates.append(reference)
     return candidates
 
 
@@ -328,8 +379,13 @@ def guess_geometry_column(expression: Optional[str], relation: Optional[str]) ->
         return None
     if relation:
         for candidate in candidates:
-            qualifier, _, column = candidate.partition(".")
-            if qualifier.lower() == relation.lower():
+            qualifier, separator, column = candidate.partition(".")
+            if separator and qualifier.lower() == relation.lower():
                 return column
+    # An unqualified reference belongs to the only relation in scope, which is
+    # the one the caller is asking about.
+    for candidate in candidates:
+        if "." not in candidate:
+            return candidate
     return candidates[0].split(".", 1)[1]
 

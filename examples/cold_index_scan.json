@@ -1,0 +1,121 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Aggregate",
+      "Strategy": "Plain",
+      "Partial Mode": "Simple",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Startup Cost": 371801.03,
+      "Total Cost": 371801.04,
+      "Plan Rows": 1,
+      "Plan Width": 8,
+      "Actual Startup Time": 165.408,
+      "Actual Total Time": 165.410,
+      "Actual Rows": 1,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 33503,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 108,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Bitmap Heap Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Relation Name": "observations",
+          "Alias": "o",
+          "Startup Cost": 750.84,
+          "Total Cost": 371734.40,
+          "Plan Rows": 26652,
+          "Plan Width": 0,
+          "Actual Startup Time": 12.400,
+          "Actual Total Time": 163.489,
+          "Actual Rows": 33334,
+          "Actual Loops": 1,
+          "Filter": "st_intersects(geom, '0103000020110F000001000000050000000000000000F905410000000000F9F5400000000000F905410000000000E7F84000000000007007410000000000E7F84000000000007007410000000000F9F5400000000000F905410000000000F9F540'::geometry)",
+          "Rows Removed by Filter": 0,
+          "Exact Heap Blocks": 33334,
+          "Lossy Heap Blocks": 0,
+          "Shared Hit Blocks": 0,
+          "Shared Read Blocks": 33503,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 108,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Plans": [
+            {
+              "Node Type": "Bitmap Index Scan",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Index Name": "observations_geom_idx",
+              "Startup Cost": 0.00,
+              "Total Cost": 744.17,
+              "Plan Rows": 26652,
+              "Plan Width": 0,
+              "Actual Startup Time": 6.255,
+              "Actual Total Time": 6.256,
+              "Actual Rows": 33334,
+              "Actual Loops": 1,
+              "Index Cond": "(geom && '0103000020110F000001000000050000000000000000F905410000000000F9F5400000000000F905410000000000E7F84000000000007007410000000000E7F84000000000007007410000000000F9F5400000000000F905410000000000F9F540'::geometry)",
+              "Shared Hit Blocks": 0,
+              "Shared Read Blocks": 169,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            }
+          ]
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 179,
+      "Shared Read Blocks": 3,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 6.548,
+    "Triggers": [
+    ],
+    "JIT": {
+      "Functions": 5,
+      "Options": {
+        "Inlining": false,
+        "Optimization": false,
+        "Expressions": true,
+        "Deforming": true
+      },
+      "Timing": {
+        "Generation": 0.207,
+        "Inlining": 0.000,
+        "Optimization": 0.157,
+        "Emission": 2.486,
+        "Total": 2.850
+      }
+    },
+    "Execution Time": 178.551
+  }
+]

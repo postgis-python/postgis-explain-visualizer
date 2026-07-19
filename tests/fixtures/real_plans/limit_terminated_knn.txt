@@ -1,0 +1,13 @@
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.28..7.52 rows=10 width=16) (actual time=0.146..0.158 rows=10 loops=1)
+   Buffers: shared hit=39
+   ->  Index Scan using sensors_geom_idx on sensors  (cost=0.28..108619.28 rows=150000 width=16) (actual time=0.145..0.157 rows=10 loops=1)
+         Order By: (geom <-> '0101000020110F000000000000C0560641000000000076F640'::geometry)
+         Buffers: shared hit=39
+ Planning:
+   Buffers: shared hit=126
+ Planning Time: 5.121 ms
+ Execution Time: 0.189 ms
+(9 rows)
+

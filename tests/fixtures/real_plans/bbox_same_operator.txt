@@ -1,0 +1,19 @@
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on parcels a  (cost=13.04..975.76 rows=6 width=8) (actual time=0.035..0.035 rows=1 loops=1)
+   Filter: st_equals(geom, $0)
+   Heap Blocks: exact=1
+   Buffers: shared hit=10
+   InitPlan 1 (returns $0)
+     ->  Index Scan using parcels_pkey on parcels  (cost=0.29..8.31 rows=1 width=120) (actual time=0.011..0.011 rows=1 loops=1)
+           Index Cond: (id = 42)
+           Buffers: shared hit=6
+   ->  Bitmap Index Scan on parcels_geom_idx  (cost=0.00..4.73 rows=60 width=0) (actual time=0.031..0.031 rows=1 loops=1)
+         Index Cond: (geom ~= $0)
+         Buffers: shared hit=9
+ Planning:
+   Buffers: shared hit=207
+ Planning Time: 5.571 ms
+ Execution Time: 0.158 ms
+(15 rows)
+

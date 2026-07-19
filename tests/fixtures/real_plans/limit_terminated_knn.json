@@ -1,0 +1,74 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Limit",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Startup Cost": 0.28,
+      "Total Cost": 7.52,
+      "Plan Rows": 10,
+      "Plan Width": 16,
+      "Actual Startup Time": 0.489,
+      "Actual Total Time": 1.671,
+      "Actual Rows": 10,
+      "Actual Loops": 1,
+      "Shared Hit Blocks": 24,
+      "Shared Read Blocks": 15,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Index Scan",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Scan Direction": "Forward",
+          "Index Name": "sensors_geom_idx",
+          "Relation Name": "sensors",
+          "Alias": "sensors",
+          "Startup Cost": 0.28,
+          "Total Cost": 108619.28,
+          "Plan Rows": 150000,
+          "Plan Width": 16,
+          "Actual Startup Time": 0.488,
+          "Actual Total Time": 1.670,
+          "Actual Rows": 10,
+          "Actual Loops": 1,
+          "Order By": "(geom <-> '0101000020110F000000000000C0560641000000000076F640'::geometry)",
+          "Shared Hit Blocks": 24,
+          "Shared Read Blocks": 15,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 121,
+      "Shared Read Blocks": 5,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 5.567,
+    "Triggers": [
+    ],
+    "Execution Time": 1.708
+  }
+]

@@ -36,6 +36,11 @@ _SCALAR_FIELDS: dict[str, str] = {
     "Rows Removed by Filter": "rows_removed_by_filter",
     "Rows Removed by Index Recheck": "rows_removed_by_index_recheck",
     "Rows Removed by Join Filter": "rows_removed_by_join_filter",
+    # PostgreSQL's JSON keys are "Exact Heap Blocks"/"Lossy Heap Blocks"; the
+    # text format prints the same numbers as "Heap Blocks: exact=N lossy=N".
+    # Both spellings are accepted so a hand-edited plan still parses.
+    "Exact Heap Blocks": "heap_blocks_exact",
+    "Lossy Heap Blocks": "heap_blocks_lossy",
     "Heap Blocks Exact": "heap_blocks_exact",
     "Heap Blocks Lossy": "heap_blocks_lossy",
 }

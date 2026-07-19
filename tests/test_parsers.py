@@ -37,18 +37,27 @@ TEXT_WITH_BUFFERS = """
 def test_json_parses_scalar_and_nested_fields(load_example: Callable[[str], Plan]) -> None:
     plan = load_example("healthy_dwithin.json")
     assert plan.source_format == "json"
-    root = plan.root
-    assert root.node_type == "Aggregate"
-    scan = root.children[0]
-    assert scan.relation == "parcels"
-    assert scan.alias == "p"
-    assert scan.recheck_cond is not None and "&&" in scan.recheck_cond
-    assert scan.rows_removed_by_filter == 61
-    assert scan.heap_blocks_exact == 128
-    assert scan.buffers.shared_hit == 141
-    assert scan.children[0].index_name == "parcels_geom_idx"
-    assert plan.planning_time == pytest.approx(0.196)
-    assert plan.execution_time == pytest.approx(3.968)
+    scan = plan.root
+    assert scan.node_type == "Bitmap Heap Scan"
+    assert scan.relation == "sensors"
+    assert scan.filter is not None and "st_dwithin" in scan.filter
+    assert scan.rows_removed_by_filter == 18
+    assert scan.heap_blocks_exact == 66
+    assert scan.buffers.shared_hit == 68
+    index_scan = scan.children[0]
+    assert index_scan.index_name == "sensors_geom_idx"
+    assert index_scan.index_cond is not None and "&&" in index_scan.index_cond
+    assert plan.planning_time == pytest.approx(5.95)
+    assert plan.execution_time == pytest.approx(0.4)
+
+
+def test_json_reads_postgres_heap_block_key_names(load_example: Callable[[str], Plan]) -> None:
+    """PostgreSQL writes 'Exact Heap Blocks', not 'Heap Blocks Exact'."""
+    plan = load_example("cold_index_scan.json")
+    scan = plan.root.children[0]
+    assert scan.node_type == "Bitmap Heap Scan"
+    assert scan.heap_blocks_exact == 33334
+    assert scan.heap_blocks_lossy == 0
 
 
 def test_json_reads_parallel_aware_flag(load_example: Callable[[str], Plan]) -> None:
@@ -60,7 +69,7 @@ def test_json_reads_parallel_aware_flag(load_example: Callable[[str], Plan]) -> 
 
 def test_json_sort_key_becomes_order_by(load_example: Callable[[str], Plan]) -> None:
     plan = load_example("knn_sort.json")
-    sort = plan.root.children[0]
+    sort = plan.root.children[0].children[0]
     assert sort.sort_key and "<->" in sort.sort_key[0]
     assert sort.order_by == sort.sort_key[0]
 
@@ -149,20 +158,31 @@ def test_text_parses_tree_conditions_and_buffers() -> None:
 
 
 def test_text_builds_a_multi_level_tree(examples_dir) -> None:
-    plan = text_plan.parse((examples_dir / "zone_join.txt").read_text())
+    plan = text_plan.parse((examples_dir / "distance_join.txt").read_text())
     assert plan.root.node_type == "Nested Loop"
-    assert [child.node_type for child in plan.root.children] == ["Seq Scan", "Materialize"]
+    assert [child.node_type for child in plan.root.children] == [
+        "Bitmap Heap Scan",
+        "Materialize",
+    ]
     parcels = plan.root.children[1].children[0]
-    assert parcels.relation == "parcels"
+    assert parcels.relation == "parcels_noidx"
     assert parcels.depth == 2
     assert parcels.actual_loops == 1
-    assert plan.root.rows_removed_by_join_filter == 10083988
+    assert plan.root.rows_removed_by_join_filter == 26661278
 
 
 def test_text_ignores_psql_decoration(examples_dir) -> None:
     plan = text_plan.parse((examples_dir / "bitmap_recheck.txt").read_text())
-    assert len(plan.nodes()) == 2
-    assert plan.root.node_type == "Bitmap Heap Scan"
+    assert len(plan.nodes()) == 4
+    assert plan.root.node_type == "Nested Loop"
+
+
+def test_text_keeps_the_planning_block_out_of_the_last_node(examples_dir) -> None:
+    """The trailing 'Planning:' section carries its own Buffers line."""
+    plan = text_plan.parse((examples_dir / "bitmap_recheck.txt").read_text())
+    bitmap_index_scan = plan.nodes()[-1]
+    assert bitmap_index_scan.node_type == "Bitmap Index Scan"
+    assert bitmap_index_scan.buffers.shared_hit == 19  # not the 240 of the Planning block
 
 
 def test_text_handles_never_executed_nodes() -> None:

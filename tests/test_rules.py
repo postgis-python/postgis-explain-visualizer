@@ -506,17 +506,21 @@ def test_registry_ids_are_unique_and_documented() -> None:
 
 
 def test_analyze_orders_findings_by_severity(load_example: Callable[[str], Plan]) -> None:
-    report = analyze(load_example("missing_gist_index.json"))
-    assert [f.id for f in report.findings] == ["missing-gist-index", "cold-cache-reads"]
+    report = analyze(load_example("distance_join.txt"))
+    assert [f.id for f in report.findings] == [
+        "st-distance-not-sargable",
+        "spatial-nested-loop",
+        "spatial-row-misestimate",
+    ]
     assert report.worst_severity() is Severity.CRITICAL
-    assert report.counts() == {"critical": 1, "warning": 1, "info": 0}
+    assert report.counts() == {"critical": 1, "warning": 2, "info": 0}
 
 
 def test_analyze_indexes_findings_by_node(load_example: Callable[[str], Plan]) -> None:
     plan = load_example("missing_gist_index.json")
     report = analyze(plan)
     scan = plan.root.children[0]
-    assert {f.id for f in report.for_node(scan)} == {"missing-gist-index", "cold-cache-reads"}
+    assert {f.id for f in report.for_node(scan)} == {"missing-gist-index"}
     assert report.for_node(plan.root) == []
 
 
@@ -528,8 +532,11 @@ def test_analyze_finds_nothing_in_a_healthy_plan(load_example: Callable[[str], P
 
 
 def test_analyze_honours_disabled_rules(load_example: Callable[[str], Plan]) -> None:
-    report = analyze(load_example("missing_gist_index.json"), disabled={"missing-gist-index"})
-    assert [f.id for f in report.findings] == ["cold-cache-reads"]
+    report = analyze(load_example("distance_join.txt"), disabled={"st-distance-not-sargable"})
+    assert [f.id for f in report.findings] == [
+        "spatial-nested-loop",
+        "spatial-row-misestimate",
+    ]
 
 
 def test_analyze_accepts_a_custom_rule_list() -> None:
@@ -549,7 +556,7 @@ def test_analyze_accepts_a_custom_rule_list() -> None:
 
 
 def test_exceeds_compares_against_the_threshold(load_example: Callable[[str], Plan]) -> None:
-    report = analyze(load_example("zone_join.txt"))
+    report = analyze(load_example("bitmap_recheck.txt"))
     assert report.exceeds(Severity.CRITICAL) is False
     assert report.exceeds(Severity.WARNING) is True
     assert report.exceeds(Severity.INFO) is True
@@ -565,18 +572,17 @@ def test_severity_ordering_helpers() -> None:
     "example, expected",
     [
         ("healthy_dwithin.json", set()),
-        ("missing_gist_index.json", {"missing-gist-index", "cold-cache-reads"}),
-        ("knn_sort.json", {"knn-without-index", "cold-cache-reads"}),
+        ("missing_gist_index.json", {"missing-gist-index"}),
+        ("knn_sort.json", {"knn-without-index"}),
+        ("bitmap_recheck.txt", {"loose-bbox-prefilter", "spatial-row-misestimate"}),
         (
-            "bitmap_recheck.txt",
-            {"loose-bbox-prefilter", "spatial-row-misestimate", "cold-cache-reads"},
+            "distance_join.txt",
+            {"st-distance-not-sargable", "spatial-nested-loop", "spatial-row-misestimate"},
         ),
-        ("distance_join.txt", {"st-distance-not-sargable", "spatial-nested-loop"}),
-        ("zone_join.txt", {"missing-bbox-operator", "function-filter-on-geometry"}),
-        (
-            "srid_transform.json",
-            {"transform-defeats-index", "spatial-row-misestimate", "cold-cache-reads"},
-        ),
+        ("unindexed_geometry_column.txt", {"missing-bbox-operator"}),
+        ("area_filter.txt", {"function-filter-on-geometry"}),
+        ("cold_index_scan.json", {"cold-cache-reads"}),
+        ("srid_transform.json", {"transform-defeats-index", "spatial-row-misestimate"}),
     ],
 )
 def test_examples_produce_their_documented_findings(
@@ -599,8 +605,9 @@ def test_misestimate_names_the_table_from_an_ancestor(
     load_example: Callable[[str], Plan]
 ) -> None:
     plan = load_example("bitmap_recheck.txt")
-    index_scan = plan.root.children[0]
+    index_scan = plan.root.children[1].children[0]
+    assert index_scan.node_type == "Bitmap Index Scan"
     assert index_scan.relation is None
     diagnosis = spatial_row_misestimate(index_scan, Context(plan=plan))
     assert diagnosis is not None
-    assert "ANALYZE parcels;" in diagnosis.suggestion
+    assert "ANALYZE roads;" in diagnosis.suggestion

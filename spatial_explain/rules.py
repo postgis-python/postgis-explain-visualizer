@@ -209,6 +209,63 @@ def _outer_child(node: PlanNode) -> Optional[PlanNode]:
     return node.children[0] if node.children else None
 
 
+def _driven_by_spatial_index(node: PlanNode) -> bool:
+    """True when a bitmap heap scan's candidate rows came from a spatial index.
+
+    The bitmap can be built from several indexes combined by BitmapAnd/BitmapOr,
+    so the whole subtree is searched, not just the immediate child.
+    """
+    if spatial.is_spatial_expression(node.recheck_cond):
+        return True
+    return any(
+        "Bitmap Index Scan" in child.node_type and spatial.is_spatial_expression(child.index_cond)
+        for child in node.descendants()
+    )
+
+
+def _has_bbox_prefilter_below(node: PlanNode) -> bool:
+    """True when any node beneath ``node`` carries a bounding-box index test.
+
+    BitmapAnd/BitmapOr sit between a Bitmap Heap Scan and the Bitmap Index Scan
+    that holds the ``&&``, so the search cannot stop at the direct children.
+    """
+    return any(
+        spatial.has_bbox_prefilter(child.index_cond)
+        or spatial.has_bbox_prefilter(child.recheck_cond)
+        for child in node.descendants()
+    )
+
+
+def _inner_index_conditions(node: PlanNode) -> list[Optional[str]]:
+    """Index conditions on a join's inner side, however deeply they are nested.
+
+    When the inner side is a bitmap scan the correlated condition sits on the
+    Bitmap Index Scan, two levels below the join. Only ``Index Cond`` and
+    ``Recheck Cond`` are collected: those are re-evaluated per outer row and so
+    express the join, whereas a ``Filter`` may be an unrelated local predicate.
+    """
+    conditions: list[Optional[str]] = []
+    for inner in node.children[1:]:
+        for candidate in inner.walk():
+            conditions.append(candidate.index_cond)
+            conditions.append(candidate.recheck_cond)
+    return conditions
+
+
+def _limited_from_above(node: PlanNode) -> bool:
+    """True when an ancestor Limit can stop this node before it runs to completion.
+
+    PostgreSQL estimates rows for a full execution, so a node cut short by a
+    LIMIT looks like a huge over-estimate even when the estimate was right.
+    """
+    ancestor = node.parent
+    while ancestor is not None:
+        if ancestor.node_type == "Limit":
+            return True
+        ancestor = ancestor.parent
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Rules
 # ---------------------------------------------------------------------------
@@ -298,6 +355,10 @@ def spatial_row_misestimate(node: PlanNode, context: Context) -> Optional[Diagno
         return None
 
     direction = node.estimate_direction
+    if direction == "over" and _limited_from_above(node):
+        # A LIMIT stopped the scan early. The estimate describes a full run, so
+        # the gap is the LIMIT doing its job, not a bad spatial histogram.
+        return None
     consequence = (
         "Under-estimates push the planner towards nested loops and un-hashed joins that fall "
         "apart at the real row count."
@@ -381,6 +442,11 @@ def loose_bbox_prefilter(node: PlanNode, context: Context) -> Optional[Diagnosis
     """Flag bitmap scans where the exact predicate throws away most candidates."""
     if "Bitmap Heap Scan" not in node.node_type:
         return None
+    if not _driven_by_spatial_index(node):
+        # The discarded rows came from a non-spatial index (a btree on some
+        # attribute), so the box-versus-geometry gap this rule describes is not
+        # what threw them away.
+        return None
     if not spatial.is_spatial_expression(node.recheck_cond) and not spatial.is_spatial_expression(
         node.filter
     ):
@@ -446,10 +512,7 @@ def missing_bbox_operator(node: PlanNode, context: Context) -> Optional[Diagnosi
         return None
     if any(spatial.has_bbox_prefilter(expression) for expression in conditions.values()):
         return None
-    if any(
-        spatial.has_bbox_prefilter(child.index_cond) or spatial.has_bbox_prefilter(child.recheck_cond)
-        for child in node.children
-    ):
+    if _has_bbox_prefilter_below(node):
         return None
 
     names = ", ".join(sorted(predicates))
@@ -533,7 +596,7 @@ def spatial_nested_loop(node: PlanNode, context: Context) -> Optional[Diagnosis]
     """Flag nested-loop spatial joins whose driving side is large."""
     if not node.node_type.startswith("Nested Loop"):
         return None
-    inner_conditions = [child.index_cond for child in node.children]
+    inner_conditions = _inner_index_conditions(node)
     expressions = [node.join_filter, *inner_conditions]
     if not any(spatial.is_spatial_expression(expression) for expression in expressions):
         return None

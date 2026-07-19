@@ -1,0 +1,13 @@
+                                                                                                                     QUERY PLAN                                                                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Index Scan using sensors_pkey on sensors s  (cost=0.42..50518.94 rows=173 width=8) (actual time=0.025..0.584 rows=221 loops=1)
+   Index Cond: ((id >= 1) AND (id <= 4000))
+   Filter: st_intersects(geom_wgs84, '0103000020E61000000100000005000000C3F5285C8FC2F93F9A9999999999E93FC3F5285C8FC2F93FCDCCCCCCCCCCEC3F333333333333FB3FCDCCCCCCCCCCEC3F333333333333FB3F9A9999999999E93FC3F5285C8FC2F93F9A9999999999E93F'::geometry)
+   Rows Removed by Filter: 3779
+   Buffers: shared hit=78
+ Planning:
+   Buffers: shared hit=191
+ Planning Time: 5.259 ms
+ Execution Time: 0.607 ms
+(9 rows)
+

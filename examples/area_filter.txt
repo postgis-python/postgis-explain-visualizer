@@ -1,0 +1,17 @@
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on parcels  (cost=110.97..3991.69 rows=3283 width=8) (actual time=0.405..3.282 rows=1000 loops=1)
+   Recheck Cond: (zone_code = 'C1'::text)
+   Filter: (st_area(geom) > '2000'::double precision)
+   Rows Removed by Filter: 9000
+   Heap Blocks: exact=1277
+   Buffers: shared hit=1287
+   ->  Bitmap Index Scan on parcels_zone_idx  (cost=0.00..110.15 rows=9848 width=0) (actual time=0.288..0.289 rows=10000 loops=1)
+         Index Cond: (zone_code = 'C1'::text)
+         Buffers: shared hit=10
+ Planning:
+   Buffers: shared hit=104
+ Planning Time: 0.248 ms
+ Execution Time: 8.524 ms
+(13 rows)
+

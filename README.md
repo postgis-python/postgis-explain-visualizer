@@ -83,90 +83,110 @@ Capture a plan with as much instrumentation as you can afford:
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-SELECT b.id FROM buildings b
-WHERE ST_Intersects(b.geom, ST_MakeEnvelope(-73.99, 40.74, -73.98, 40.75, 4326));
+SELECT id, zone_code FROM parcels_noidx
+WHERE ST_Intersects(geom, ST_MakeEnvelope(180000, 90000, 186000, 96000, 3857));
 ```
+
+Every plan under `examples/` is real output, captured from PostgreSQL 16.4 with PostGIS 3.4.3 —
+not hand-written. The query behind each one is quoted with it below.
 
 Then pipe it in, or save it and pass the path.
 
 ### A clean plan
 
+```sql
+SELECT id, station FROM sensors
+WHERE ST_DWithin(geom, ST_SetSRID(ST_MakePoint(183000, 92000), 3857), 400);
+```
+
 ```
 $ python -m spatial_explain examples/healthy_dwithin.json
-EXPLAIN plan  format=json  nodes=3  planning=0.196ms  execution=3.968ms
-  0 critical  0 warning  0 info
+EXPLAIN plan  format=json  nodes=2  planning=5.950ms  execution=0.400ms
+  0 critical  0 warning  0 info  
 
 plan                                              time                  rows (est)  buffers hit/read
-Aggregate                                       0.17ms  █░░░░░░░░░░░░░       1 (1)             141/0
-  -> Bitmap Heap Scan on parcels p              3.46ms  ██████████████   874 (903)             141/0
-     Filter: st_dwithin(p.geom, '010100002011…
-     Recheck Cond: (p.geom && st_expand('0101…
-    -> Bitmap Index Scan using parcels_geom_i…  0.28ms  █░░░░░░░░░░░░░   935 (903)              13/0
-       Index Cond: (p.geom && st_expand('0101…
+Bitmap Heap Scan on sensors                     0.25ms  ██████████████     48 (15)              68/4
+   Filter: st_dwithin(geom, '0101000020110F00…                                                      
+  -> Bitmap Index Scan using sensors_geom_idx   0.06ms  ███░░░░░░░░░░░     66 (58)               2/4
+     Index Cond: (geom && st_expand('01010000…                                                      
 
 ╭──────────────────────────────────────────── findings ────────────────────────────────────────────╮
 │ No spatial issues detected in this plan.                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-This is what a healthy `ST_DWithin` looks like: the index answers a bounding-box test, the heap scan
-rechecks the exact predicate, and the recheck throws away 61 of 935 candidates. Nothing to report.
+This is what a healthy `ST_DWithin` looks like. The planner support function rewrote the predicate
+into an `&&` box test against `st_expand(...)`, the GiST index answered it, and the heap scan
+rechecked the exact distance on the 66 candidates it got back, keeping 48. Nothing to report.
 
 ### A missing GiST index
 
+`parcels_noidx` holds the same 60,000 rows as `parcels`, but nobody ever indexed its geometry.
+
+```sql
+SELECT id, zone_code FROM parcels_noidx
+WHERE ST_Intersects(geom, ST_MakeEnvelope(180000, 90000, 186000, 96000, 3857));
+```
+
 ```
 $ python -m spatial_explain examples/missing_gist_index.json
-EXPLAIN plan  format=json  nodes=2  planning=0.311ms  execution=8423.104ms
-  1 critical  1 warning  0 info
+EXPLAIN plan  format=json  nodes=2  planning=6.325ms  execution=35.672ms
+  1 critical  0 warning  0 info  
 
-plan                                           time                     rows (est)  buffers hit/read
-Gather                                      14.40ms  █░░░░░░░░░░░░░  1,207 (1,184)      1,284/98,341
-  -> Seq Scan on buildings b              8408.11ms  ██████████████  1,206 (1,479)      1,284/98,341
-     Filter: st_intersects(b.geom, '010…
-     [x] missing-gist-index - Sequentia…
-     [!] cold-cache-reads - Node reads …
+plan                                             time                   rows (est)  buffers hit/read
+Gather                                        17.29ms  ██████████████  1,243 (660)           1,280/0
+  -> Seq Scan on parcels_noidx                 5.44ms  ████░░░░░░░░░░  1,244 (776)           1,280/0
+     Filter: st_intersects(geom, '010300002…                                                        
+     [x] missing-gist-index - Sequential sc…                                                        
 
 ───────────────────────────────────────────── findings ─────────────────────────────────────────────
 ╭─ 1. [critical] Sequential scan with a spatial predicate: no usable GiST index ───────────────────╮
-│ Seq Scan on buildings b evaluates st_intersects row by row. PostGIS can answer this predicate    │
+│ Seq Scan on parcels_noidx evaluates st_intersects row by row. PostGIS can answer this predicate  │
 │ from a GiST index, but the planner had no index available and fell back to reading the whole     │
 │ table.                                                                                           │
 │                                                                                                  │
-│ filter                  st_intersects(b.geom, '0103000020E61000…+178 hex'::geometry)             │
+│ filter                  st_intersects(geom, '0103000020110F00…+178 hex'::geometry)               │
 │ predicates              st_intersects                                                            │
-│ estimated_rows          1,479                                                                    │
-│ rows_returned           1,206                                                                    │
-│ rows_removed_by_filter  2,841,792                                                                │
-│ exclusive_time_ms       8408.113                                                                 │
-│ shared_blocks           99,625                                                                   │
+│ estimated_rows          776                                                                      │
+│ rows_returned           1,244                                                                    │
+│ rows_removed_by_filter  58,756                                                                   │
+│ exclusive_time_ms       5.439                                                                    │
+│ shared_blocks           1,280                                                                    │
 │                                                                                                  │
-│ fix  Build a GiST index on buildings.geom so the predicate can be answered from the index        │
+│ fix  Build a GiST index on parcels_noidx.geom so the predicate can be answered from the index    │
 │ instead of by reading every row.                                                                 │
 │                                                                                                  │
-│ CREATE INDEX CONCURRENTLY buildings_geom_idx                                                     │
-│     ON buildings USING GIST (geom);                                                              │
+│ CREATE INDEX CONCURRENTLY parcels_noidx_geom_idx                                                 │
+│     ON parcels_noidx USING GIST (geom);                                                          │
 │                                                                                                  │
 │ docs https://www.postgis-python.com/advanced-gist-indexing-optimization/                         │
-╰─ missing-gist-index @ Gather / Seq Scan on buildings b ──────────────────────────────────────────╯
+╰─ missing-gist-index @ Gather / Seq Scan on parcels_noidx ────────────────────────────────────────╯
 ```
 
-(The second finding, `cold-cache-reads`, is omitted here for length — it reports that the scan read
-98,341 of its 99,625 blocks from disk.)
+Note that there is no `&&` anywhere in the filter. With no index to attach it to, PostGIS leaves
+`st_intersects` as a plain function call and every row is tested one at a time — 58,756 of them
+discarded, in two parallel workers.
 
 ### KNN that never touched the index
 
+```sql
+SELECT id FROM parcels_noidx
+ORDER BY geom <-> ST_SetSRID(ST_MakePoint(183000, 92000), 3857)
+LIMIT 10;
+```
+
 ```
 $ python -m spatial_explain examples/knn_sort.json
-EXPLAIN plan  format=json  nodes=3  planning=0.142ms  execution=611.402ms
-  0 critical  2 warning  0 info
+EXPLAIN plan  format=json  nodes=4  planning=5.720ms  execution=12.671ms
+  0 critical  1 warning  0 info  
 
-plan                                       time                         rows (est)  buffers hit/read
-Limit                                    0.00ms  █░░░░░░░░░░░░░            10 (10)         902/8,814
-  -> Sort                              198.38ms  ███████░░░░░░░       10 (499,504)         902/8,814
-     Order By: ((s.geom <-> '0101000020E6…
-     [!] knn-without-index - KNN orderin…
-    -> Seq Scan on stops s             412.91ms  ██████████████  499,504 (499,504)         902/8,814
-       [!] cold-cache-reads - Node reads…
+plan                                         time                       rows (est)  buffers hit/read
+Limit                                      0.00ms  █░░░░░░░░░░░░░          10 (10)           1,337/0
+  -> Gather Merge                          0.00ms  ░░░░░░░░░░░░░░      10 (35,294)           1,337/0
+    -> Sort                                8.96ms  ██████████████      20 (70,588)           1,337/0
+       Order By: ((geom <-> '01010000201…                                                           
+       [!] knn-without-index - KNN order…                                                           
+      -> Seq Scan on parcels_noidx         6.24ms  ██████████░░░░  60,000 (70,588)           1,280/0
 
 ───────────────────────────────────────────── findings ─────────────────────────────────────────────
 ╭─ 1. [warning] KNN ordering resolved by a sort instead of an index scan ──────────────────────────╮
@@ -175,33 +195,40 @@ Limit                                    0.00ms  █░░░░░░░░░�
 │ the <-> operator directly and lets the executor walk the index in distance order, stopping after │
 │ the requested number of rows.                                                                    │
 │                                                                                                  │
-│ sort_key         ((s.geom <-> '0101000020E61000…+34 hex'::geometry))                             │
-│ rows_sorted      10                                                                              │
-│ sort_time_ms     198.377                                                                         │
-│ source_relation  stops                                                                           │
+│ sort_key         ((geom <-> '0101000020110F00…+34 hex'::geometry))                               │
+│ rows_sorted      20                                                                              │
+│ sort_time_ms     8.959                                                                           │
+│ source_relation  parcels_noidx                                                                   │
 │                                                                                                  │
 │ fix  Make sure a GiST index exists on the ordered geometry column, that ORDER BY names that      │
 │ column directly (no ST_Transform or cast around it), and that the other operand is a constant or │
 │ parameter. Index-assisted KNN also requires the ORDER BY to be the only ordering term.           │
 │                                                                                                  │
-│ CREATE INDEX CONCURRENTLY stops_geom_idx                                                         │
-│     ON stops USING GIST (geom);                                                                  │
+│ CREATE INDEX CONCURRENTLY parcels_noidx_geom_idx                                                 │
+│     ON parcels_noidx USING GIST (geom);                                                          │
 │                                                                                                  │
 │ docs https://www.postgis-python.com/mastering-core-spatial-query-patterns/                       │
-╰─ knn-without-index @ Limit / Sort ───────────────────────────────────────────────────────────────╯
+╰─ knn-without-index @ Limit / Gather Merge / Sort ────────────────────────────────────────────────╯
 ```
 
-Note the row counts on the Sort: 10 rows out of an estimated 499,504. The whole table went through
-the sort so that `LIMIT 10` could discard it.
+All 60,000 rows went through the sort so that `LIMIT 10` could throw them away. With a GiST index
+the same query walks the index in distance order and stops after ten rows.
 
 ### Plain-text plans, non-sargable distance filters
 
-The text parser reads what psql prints, decoration and all. Piping works too:
+The text parser reads what psql prints, decoration and all — including the trailing `Planning:`,
+`Settings:` and `JIT:` sections. Piping works too:
+
+```sql
+SELECT d.id, p.id
+FROM parcels_noidx p JOIN deliveries d ON ST_Distance(d.geom, p.geom) < 15
+WHERE p.id < 4000 AND d.status = 'failed';
+```
 
 ```
 $ python -m spatial_explain examples/distance_join.txt --no-tree
-EXPLAIN plan  format=text  nodes=4  planning=0.284ms  execution=19843.902ms
-  1 critical  1 warning  0 info
+EXPLAIN plan  format=text  nodes=5  planning=0.562ms  execution=4696.717ms
+  1 critical  2 warning  0 info  
 
 ───────────────────────────────────────────── findings ─────────────────────────────────────────────
 ╭─ 1. [critical] ST_Distance comparison used instead of ST_DWithin ────────────────────────────────╮
@@ -211,25 +238,25 @@ EXPLAIN plan  format=text  nodes=4  planning=0.284ms  execution=19843.902ms
 │ answer directly.                                                                                 │
 │                                                                                                  │
 │ condition_kind  Join Filter                                                                      │
-│ expression      (st_distance(c.geog, s.geog) < '5000'::double precision)                         │
-│ comparison      st_distance(c.geog, s.geog) < '5000'::double precision                           │
-│ rewrite         ST_DWithin(c.geog, s.geog, '5000'::double precision)                             │
-│ rows_returned   6,127                                                                            │
+│ expression      (st_distance(d.geom, p.geom) < '15'::double precision)                           │
+│ comparison      st_distance(d.geom, p.geom) < '15'::double precision                             │
+│ rewrite         ST_DWithin(d.geom, p.geom, '15'::double precision)                               │
+│ rows_returned   55                                                                               │
 │                                                                                                  │
-│ fix  Rewrite the predicate as ST_DWithin(c.geog, s.geog, '5000'::double precision).              │
+│ fix  Rewrite the predicate as ST_DWithin(d.geom, p.geom, '15'::double precision).                │
 │                                                                                                  │
 │ docs https://www.postgis-python.com/mastering-core-spatial-query-patterns/                       │
 ╰─ st-distance-not-sargable @ Nested Loop ─────────────────────────────────────────────────────────╯
 ╭─ 2. [warning] Spatial join executed as a nested loop over a large outer side ────────────────────╮
-│ The join drives 24,000 outer rows into the inner side, re-executing it once per row. Nested      │
-│ loops are the right shape for a selective spatial join, but at this outer row count the per-loop │
-│ cost dominates and any inefficiency on the inner side is multiplied by the outer count.          │
+│ The join drives 6,667 outer rows into the inner side, re-executing it once per row. Nested loops │
+│ are the right shape for a selective spatial join, but at this outer row count the per-loop cost  │
+│ dominates and any inefficiency on the inner side is multiplied by the outer count.               │
 │                                                                                                  │
-│ outer_node                   Seq Scan on customers c                                             │
-│ outer_rows                   24,000                                                              │
-│ join_filter                  (st_distance(c.geog, s.geog) < '5000'::double precision)            │
-│ join_time_ms                 19842.551                                                           │
-│ rows_removed_by_join_filter  5,735,873                                                           │
+│ outer_node                   Bitmap Heap Scan on deliveries d                                    │
+│ outer_rows                   6,667                                                               │
+│ join_filter                  (st_distance(d.geom, p.geom) < '15'::double precision)              │
+│ join_time_ms                 4680.355                                                            │
+│ rows_removed_by_join_filter  26,661,278                                                          │
 │                                                                                                  │
 │ fix  Reduce the outer side first (push the non-spatial filters down), and make sure the inner    │
 │ side is an index scan on a GiST index rather than a re-scanned sequential scan. For genuinely    │
@@ -238,22 +265,51 @@ EXPLAIN plan  format=text  nodes=4  planning=0.284ms  execution=19843.902ms
 │                                                                                                  │
 │ docs https://www.postgis-python.com/mastering-core-spatial-query-patterns/                       │
 ╰─ spatial-nested-loop @ Nested Loop ──────────────────────────────────────────────────────────────╯
+╭─ 3. [warning] Row estimate on a spatial node is far from reality ────────────────────────────────╮
+│ Nested Loop was estimated at 8,760,438 rows but returned 55 (159,281x over-estimate). PostGIS    │
+│ selectivity for the st_distance predicate is derived from the geometry column's statistics.      │
+│ Over-estimates push the planner away from index scans it should have used.                       │
+│                                                                                                  │
+│ estimated_rows  8,760,438                                                                        │
+│ actual_rows     55                                                                               │
+│ factor          159280.7                                                                         │
+│ direction       over                                                                             │
+│ conditions      Join Filter: (st_distance(d.geom, p.geom) < '15'::double precision)              │
+│                                                                                                  │
+│ fix  Run ANALYZE deliveries; if the estimate stays wrong, raise the statistics target on the     │
+│ geometry column (ALTER TABLE deliveries ALTER COLUMN <geom> SET STATISTICS 1000) and re-analyze. │
+│ The spatial histogram is what drives this estimate.                                              │
+│                                                                                                  │
+│ docs https://www.postgis-python.com/spatial-performance-monitoring-and-observability/            │
+╰─ spatial-row-misestimate @ Nested Loop ──────────────────────────────────────────────────────────╯
 ```
+
+Four and a half seconds to return 55 rows, because `ST_Distance(...) < 15` cannot be an index
+condition: all 26.6 million candidate pairs had their distance measured.
 
 ### Markdown, for a pull request
 
+`sensors.geom` is indexed but `sensors.geom_wgs84` is not, so the planner drives the scan off the
+primary key and leaves the spatial predicate as a residual filter with no box test at all.
+
+```sql
+SELECT s.id FROM sensors s
+WHERE s.id BETWEEN 1 AND 4000
+  AND ST_Intersects(s.geom_wgs84, ST_MakeEnvelope(1.61, 0.80, 1.70, 0.90, 4326));
 ```
-$ python -m spatial_explain examples/zone_join.txt --format markdown --no-tree
+
+```
+$ python -m spatial_explain examples/unindexed_geometry_column.txt --format markdown --no-tree
 # Spatial EXPLAIN analysis
 
 | | |
 | --- | --- |
 | Source format | text |
-| Plan nodes | 4 |
+| Plan nodes | 1 |
 | ANALYZE data | yes |
-| Planning time | 0.331 ms |
-| Execution time | 9185.442 ms |
-| Findings | 0 critical, 1 warning, 1 info |
+| Planning time | 5.259 ms |
+| Execution time | 0.607 ms |
+| Findings | 0 critical, 1 warning, 0 info |
 
 ## Findings
 
@@ -261,21 +317,16 @@ $ python -m spatial_explain examples/zone_join.txt --format markdown --no-tree
 
 - Severity: **warning**
 - Rule: `missing-bbox-operator`
-- Node: `Nested Loop`
+- Node: `Index Scan using sensors_pkey on sensors s`
 
-Nested Loop evaluates st_contains with no && bounding-box operator anywhere in the plan. PostGIS
-normally rewrites these predicates into an index-backed box test plus an exact recheck; when the
-rewrite does not happen — a mismatched SRID, a geography cast, a wrapping function, or a predicate
-hidden inside an OR — the exact test runs against every candidate row.
+Index Scan using sensors_pkey on sensors s evaluates st_intersects with no && bounding-box operator anywhere in the plan. PostGIS normally rewrites these predicates into an index-backed box test plus an exact recheck; when the rewrite does not happen — a mismatched SRID, a geography cast, a wrapping function, or a predicate hidden inside an OR — the exact test runs against every candidate row.
 
 | evidence | value |
 | --- | --- |
-| predicates | `st_contains` |
-| conditions | Join Filter: `st_contains(z.geom, p.geom)` |
+| predicates | `st_intersects` |
+| conditions | Filter: `st_intersects(geom_wgs84, '0103000020E61000…+178 hex'::geometry)`<br>Index Cond: `((id >= 1) AND (id <= 4000))` |
 
-**Fix.** Check that both arguments are the same type and SRID, and that the geometry column is
-referenced directly. Adding an explicit `a.geom && b.geom` alongside the exact predicate makes the
-box test visible in the plan and forces the index consideration.
+**Fix.** Check that both arguments are the same type and SRID, and that the geometry column is referenced directly. Adding an explicit `a.geom && b.geom` alongside the exact predicate makes the box test visible in the plan and forces the index consideration.
 
 [Further reading on this topic](https://www.postgis-python.com/mastering-core-spatial-query-patterns/)
 ```
@@ -290,12 +341,12 @@ $ python -m spatial_explain examples/knn_sort.json --format json
   "summary": {
     "source_format": "json",
     "analyzed": true,
-    "node_count": 3,
-    "planning_time_ms": 0.142,
-    "execution_time_ms": 611.402,
+    "node_count": 4,
+    "planning_time_ms": 5.72,
+    "execution_time_ms": 12.671,
     "counts": {
       "critical": 0,
-      "warning": 2,
+      "warning": 1,
       "info": 0
     },
     "worst_severity": "warning"
@@ -305,6 +356,8 @@ $ python -m spatial_explain examples/knn_sort.json --format json
       "id": "knn-without-index",
       "severity": "warning",
       "title": "KNN ordering resolved by a sort instead of an index scan",
+      "explanation": "The distance operator appears in a Sort node, so every candidate row was read, measured and sorted before LIMIT could discard almost all of it. A GiST index on the geometry column supports the <-> operator directly and lets the executor walk the index in distance order, stopping after the requested number of rows.",
+      "suggestion": "Make sure a GiST index exists on the ordered geometry column, that ORDER BY names that column directly (no ST_Transform or cast around it), and that the other operand is a constant or parameter. Index-assisted KNN also requires the ORDER BY to be the only ordering term.",
       ...
 ```
 
@@ -314,10 +367,10 @@ full normalized tree, with each node carrying the `finding_ids` it triggered).
 ### Gating CI
 
 ```
-$ python -m spatial_explain examples/zone_join.txt --fail-on critical --no-tree > /dev/null
+$ python -m spatial_explain examples/area_filter.txt --fail-on critical --no-tree > /dev/null
 $ echo $?
 0
-$ python -m spatial_explain examples/missing_gist_index.json --fail-on critical --no-tree > /dev/null
+$ python -m spatial_explain examples/distance_join.txt --fail-on critical --no-tree > /dev/null
 $ echo $?
 2
 ```
@@ -369,6 +422,9 @@ correctly rather than by regex.
   the ratio and tells you how to tell the difference; it does not claim to know.
 - **CTEs, InitPlans and SubPlans** are parsed as ordinary subtrees. Rules apply to them the same way,
   which is usually right and occasionally noisy.
+- **The text parser trusts indentation.** It closes the current node when it meets a `Planning:`,
+  `JIT:`, `Settings:` or `Worker N:` header, because those sections print detail lines that look
+  exactly like node details. Prefer `FORMAT JSON` where you control the capture.
 
 ## Configuration
 
@@ -410,11 +466,17 @@ Adding a rule means writing one function in `spatial_explain/rules.py` and decor
 ./.venv/bin/python -m pytest
 ```
 
-179 tests, no database, no network, no fixtures beyond the files in `examples/`. Every parser field,
-every rule (both the firing and the staying-quiet paths), every renderer and every CLI exit code is
-covered; one test asserts that each of the seven sample plans produces exactly the findings this
-README documents, and another asserts that every registered rule fires on at least one sample. For a
-coverage report:
+237 tests, no database and no network: every plan the suite reads is a static file under `examples/`
+or `tests/fixtures/real_plans/`. Every parser field, every rule (both the firing and the
+staying-quiet paths), every renderer and every CLI exit code is covered; one test asserts that each
+sample plan produces exactly the findings this README documents, and another asserts that every
+registered rule fires on at least one sample.
+
+`tests/fixtures/real_plans/` holds the same query captured twice, once as JSON and once as text, for
+seven plan shapes that only a live server produces — `~`/`~=` box operators, a `BitmapAnd` over a
+btree and a GiST index, a LIMIT-truncated index scan, a parallel bitmap heap scan, a correlated
+`SubPlan`. `tests/test_real_plans.py` pins the findings for each and asserts the two parsers reach
+the same verdict on the same query. For a coverage report:
 
 ```
 ./.venv/bin/python -m pytest --cov=spatial_explain --cov-report=term-missing

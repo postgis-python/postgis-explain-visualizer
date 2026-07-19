@@ -1,15 +1,29 @@
-                                                                  QUERY PLAN
------------------------------------------------------------------------------------------------------------------------------------------------
- Nested Loop  (cost=0.00..1284517.62 rows=8014 width=96) (actual time=0.318..19842.551 rows=6127 loops=1)
-   Join Filter: (st_distance(c.geog, s.geog) < '5000'::double precision)
-   Rows Removed by Join Filter: 5735873
-   Buffers: shared hit=241802 read=1842
-   ->  Seq Scan on customers c  (cost=0.00..1421.00 rows=24000 width=48) (actual time=0.011..8.442 rows=24000 loops=1)
-         Buffers: shared hit=1181
-   ->  Materialize  (cost=0.00..8.74 rows=240 width=48) (actual time=0.000..0.031 rows=239 loops=24000)
-         Buffers: shared hit=6 read=2
-         ->  Seq Scan on stores s  (cost=0.00..7.40 rows=240 width=48) (actual time=0.008..0.041 rows=239 loops=1)
-               Buffers: shared hit=6 read=2
- Planning Time: 0.284 ms
- Execution Time: 19843.902 ms
-(12 rows)
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=79.96..328913034.86 rows=8760438 width=16) (actual time=203.128..4680.355 rows=55 loops=1)
+   Join Filter: (st_distance(d.geom, p.geom) < '15'::double precision)
+   Rows Removed by Join Filter: 26661278
+   Buffers: shared hit=1475
+   ->  Bitmap Heap Scan on deliveries d  (cost=79.96..350.29 rows=6667 width=40) (actual time=0.169..1.780 rows=6667 loops=1)
+         Recheck Cond: (status = 'failed'::text)
+         Heap Blocks: exact=187
+         Buffers: shared hit=195
+         ->  Bitmap Index Scan on deliveries_status_idx  (cost=0.00..78.29 rows=6667 width=0) (actual time=0.148..0.148 rows=6667 loops=1)
+               Index Cond: (status = 'failed'::text)
+               Buffers: shared hit=8
+   ->  Materialize  (cost=0.00..2049.71 rows=3942 width=128) (actual time=0.012..0.108 rows=3999 loops=6667)
+         Buffers: shared hit=1280
+         ->  Seq Scan on parcels_noidx p  (cost=0.00..2030.00 rows=3942 width=128) (actual time=76.618..79.712 rows=3999 loops=1)
+               Filter: (id < 4000)
+               Rows Removed by Filter: 56001
+               Buffers: shared hit=1280
+ Planning:
+   Buffers: shared hit=226
+ Planning Time: 0.562 ms
+ JIT:
+   Functions: 12
+   Options: Inlining true, Optimization true, Expressions true, Deforming true
+   Timing: Generation 0.422 ms, Inlining 33.293 ms, Optimization 27.051 ms, Emission 16.283 ms, Total 77.050 ms
+ Execution Time: 4696.717 ms
+(25 rows)
+

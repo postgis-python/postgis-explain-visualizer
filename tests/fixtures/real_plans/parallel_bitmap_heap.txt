@@ -1,0 +1,24 @@
+                                                                     QUERY PLAN                                                                      
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=33123.07..33123.08 rows=1 width=8) (actual time=7.309..8.350 rows=1 loops=1)
+   Buffers: shared hit=2178
+   ->  Gather  (cost=33122.96..33123.07 rows=1 width=8) (actual time=4.100..8.348 rows=2 loops=1)
+         Workers Planned: 1
+         Workers Launched: 1
+         Buffers: shared hit=2178
+         ->  Partial Aggregate  (cost=32122.96..32122.97 rows=1 width=8) (actual time=1.970..1.970 rows=1 loops=2)
+               Buffers: shared hit=2178
+               ->  Parallel Bitmap Heap Scan on sensors s  (cost=114.61..32122.94 rows=9 width=0) (actual time=0.375..1.904 rows=2122 loops=2)
+                     Filter: st_dwithin(geom, '0101000020110F000000000000C0560641000000000076F640'::geometry, '5000'::double precision)
+                     Rows Removed by Filter: 299
+                     Heap Blocks: exact=2145
+                     Buffers: shared hit=2178
+                     ->  Bitmap Index Scan on sensors_geom_idx  (cost=0.00..114.61 rows=4027 width=0) (actual time=0.601..0.601 rows=4841 loops=1)
+                           Index Cond: (geom && st_expand('0101000020110F000000000000C0560641000000000076F640'::geometry, '5000'::double precision))
+                           Buffers: shared hit=33
+ Planning:
+   Buffers: shared hit=194
+ Planning Time: 5.163 ms
+ Execution Time: 8.466 ms
+(20 rows)
+

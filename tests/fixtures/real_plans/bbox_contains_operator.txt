@@ -1,0 +1,25 @@
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=80.23..514490.64 rows=7076361 width=16) (actual time=66.867..172.178 rows=327 loops=1)
+   Buffers: shared hit=25784
+   ->  Bitmap Heap Scan on deliveries d  (cost=79.95..350.27 rows=6666 width=40) (actual time=0.104..0.775 rows=6666 loops=1)
+         Recheck Cond: (status = 'pending'::text)
+         Heap Blocks: exact=187
+         Buffers: shared hit=194
+         ->  Bitmap Index Scan on deliveries_status_idx  (cost=0.00..78.28 rows=6666 width=0) (actual time=0.088..0.089 rows=6666 loops=1)
+               Index Cond: (status = 'pending'::text)
+               Buffers: shared hit=7
+   ->  Index Scan using parcels_geom_idx on parcels p  (cost=0.28..77.07 rows=6 width=128) (actual time=0.015..0.016 rows=0 loops=6666)
+         Index Cond: (geom ~ d.geom)
+         Filter: st_contains(geom, d.geom)
+         Buffers: shared hit=25590
+ Planning:
+   Buffers: shared hit=283
+ Planning Time: 6.280 ms
+ JIT:
+   Functions: 10
+   Options: Inlining true, Optimization true, Expressions true, Deforming true
+   Timing: Generation 0.338 ms, Inlining 32.866 ms, Optimization 20.791 ms, Emission 12.898 ms, Total 66.894 ms
+ Execution Time: 184.501 ms
+(21 rows)
+

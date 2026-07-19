@@ -42,6 +42,17 @@ _BUFFER_RE = re.compile(r"(shared|local|temp)\s+((?:\w+=\d+\s*)+)")
 _BUFFER_PAIR_RE = re.compile(r"(\w+)=(\d+)")
 _SUMMARY_RE = re.compile(r"^(Planning|Execution)\s+Time:\s+([\d.]+)\s*ms", re.IGNORECASE)
 _TRIGGER_RE = re.compile(r"^Trigger\s+(?P<name>[\w.]+):", re.IGNORECASE)
+#: Trailing sections PostgreSQL prints after the plan tree. Their indented detail
+#: lines look exactly like node details, so the current node must be closed when
+#: one of these headers appears or, for example, the ``Planning:`` block's
+#: ``Buffers:`` line would overwrite the last plan node's buffer counters.
+#: ``Worker N:`` sub-blocks are also closers: under EXPLAIN (VERBOSE, BUFFERS) a
+#: worker reports its own indented ``Buffers:`` line, which belongs to the worker
+#: and not to the node.
+_SECTION_RE = re.compile(
+    r"^(?:Planning|JIT|Settings|Query Identifier|Worker\s+\d+)\s*:",
+    re.IGNORECASE,
+)
 
 #: Detail-line prefixes copied verbatim onto the current node.
 _CONDITION_FIELDS: dict[str, str] = {
@@ -96,6 +107,10 @@ def parse(text: str) -> Plan:
         trigger = _TRIGGER_RE.match(line.strip())
         if trigger:
             triggers.append(trigger.group("name"))
+            current = None
+            continue
+
+        if _SECTION_RE.match(line.strip()):
             current = None
             continue
 

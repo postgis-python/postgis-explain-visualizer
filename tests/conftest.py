@@ -31,3 +31,22 @@ def load_example() -> Callable[[str], Plan]:
         return parse_plan((EXAMPLES / name).read_text(encoding="utf-8"))
 
     return load
+
+
+REAL_PLANS = Path(__file__).resolve().parent / "fixtures" / "real_plans"
+
+
+@pytest.fixture(scope="session")
+def real_plans_dir() -> Path:
+    """Directory of plans captured from a live PostgreSQL 16 / PostGIS 3.4 server."""
+    return REAL_PLANS
+
+
+@pytest.fixture(scope="session")
+def load_real_plan() -> Callable[[str], Plan]:
+    """Return a loader for a named plan under ``tests/fixtures/real_plans``."""
+
+    def load(name: str) -> Plan:
+        return parse_plan((REAL_PLANS / name).read_text(encoding="utf-8"))
+
+    return load

@@ -28,10 +28,10 @@ def test_terminal_output_contains_tree_findings_and_ddl(
     load_example: Callable[[str], Plan]
 ) -> None:
     output = capture(load_example("missing_gist_index.json"))
-    assert "Seq Scan on buildings b" in output
+    assert "Seq Scan on parcels_noidx" in output
     assert "1 critical" in output
     assert "[x] missing-gist-index" in output
-    assert "CREATE INDEX CONCURRENTLY buildings_geom_idx" in output
+    assert "CREATE INDEX CONCURRENTLY parcels_noidx_geom_idx" in output
     assert "https://www.postgis-python.com/advanced-gist-indexing-optimization/" in output
 
 
@@ -58,9 +58,13 @@ def test_terminal_notes_missing_analyze_data() -> None:
 
 
 def test_terminal_severity_markers_differ(load_example: Callable[[str], Plan]) -> None:
-    output = capture(load_example("bitmap_recheck.txt"))
-    assert "[!] loose-bbox-prefilter" in output
-    assert "[i] cold-cache-reads" in output
+    warnings = capture(load_example("bitmap_recheck.txt"))
+    assert "[!] loose-bbox-prefilter" in warnings
+    criticals = capture(load_example("distance_join.txt"))
+    assert "[x] st-distance-not-sargable" in criticals
+    assert "[!] spatial-nested-loop" in criticals
+    infos = capture(load_example("area_filter.txt"))
+    assert "[i] function-filter-on-geometry" in infos
 
 
 def test_bar_scales_with_the_slowest_node() -> None:
@@ -92,10 +96,10 @@ def test_json_report_shape(load_example: Callable[[str], Plan]) -> None:
     summary = document["summary"]
     assert summary["source_format"] == "text"
     assert summary["analyzed"] is True
-    assert summary["node_count"] == 2
+    assert summary["node_count"] == 4
     assert summary["worst_severity"] == "warning"
-    assert summary["counts"]["warning"] == 2
-    assert summary["execution_time_ms"] == pytest.approx(2419.104)
+    assert summary["counts"]["warning"] == 3
+    assert summary["execution_time_ms"] == pytest.approx(3.606)
 
     ids = [finding["id"] for finding in document["findings"]]
     assert "loose-bbox-prefilter" in ids
@@ -103,10 +107,11 @@ def test_json_report_shape(load_example: Callable[[str], Plan]) -> None:
     assert set(first) >= {"id", "severity", "title", "explanation", "suggestion", "evidence"}
 
     root = document["plan"]["root"]
-    assert root["node_type"] == "Bitmap Heap Scan"
-    assert root["buffers"]["shared_read"] == 14201
-    assert "loose-bbox-prefilter" in root["finding_ids"]
-    assert root["children"][0]["index_name"] == "parcels_geom_idx"
+    assert root["node_type"] == "Nested Loop"
+    bitmap_heap_scan = root["children"][1]
+    assert bitmap_heap_scan["buffers"]["shared_hit"] == 485
+    assert "loose-bbox-prefilter" in bitmap_heap_scan["finding_ids"]
+    assert bitmap_heap_scan["children"][0]["index_name"] == "roads_geom_idx"
 
 
 def test_json_report_is_valid_for_a_clean_plan(load_example: Callable[[str], Plan]) -> None:
@@ -128,7 +133,7 @@ def test_markdown_contains_summary_tree_and_fix(load_example: Callable[[str], Pl
     assert text.startswith("# Spatial EXPLAIN analysis")
     assert "| Source format | json |" in text
     assert "## Plan" in text
-    assert "-> Seq Scan on buildings b" in text
+    assert "-> Seq Scan on parcels_noidx" in text
     assert "[critical] missing-gist-index" in text
     assert "### 1. Sequential scan with a spatial predicate" in text
     assert "**Fix.**" in text
