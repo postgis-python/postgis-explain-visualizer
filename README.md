@@ -482,6 +482,45 @@ the same verdict on the same query. For a coverage report:
 ./.venv/bin/python -m pytest --cov=spatial_explain --cov-report=term-missing
 ```
 
+### Verifying against a real server
+
+Those fixtures were all captured from one server, PostgreSQL 16 / PostGIS 3.4. That pins the
+behaviour we have seen, but PostgreSQL changes what `EXPLAIN` prints between major versions and the
+text parser reconstructs a tree from that printout, so a fixture suite alone cannot catch version
+drift. `tests/live/verify_against_server.py` does.
+
+Point it at any server you can reach:
+
+```
+./.venv/bin/pip install -r requirements-live.txt
+PGEV_DSN=postgresql://postgres:postgres@localhost:5432/postgres \
+    ./.venv/bin/python tests/live/verify_against_server.py
+```
+
+It builds the small spatial schema in `tests/live/schema.sql`, runs six queries chosen to provoke
+known pathologies, captures each plan in **both** `FORMAT JSON` and plain text, and asserts that both
+captures parse, that both reach the same verdict, that the two parsers recovered the same node
+tree and counters, that the finding each scenario exists to provoke actually fired, and that the two
+healthy scenarios report nothing at all. A plan shape check runs alongside every assertion, so a
+planner that quietly stopped choosing the index fails the run instead of turning "no findings" into a
+vacuous pass. `--list` prints the scenarios, `--save-dir` writes every capture out for promotion into
+`tests/fixtures/real_plans/`, and the exit code is non-zero on any mismatch.
+
+The `live-postgres` job in `.github/workflows/tests.yml` runs exactly this against real
+`postgis/postgis` service containers for PostgreSQL 14, 15, 16, 17 and 18. All six scenarios pass on
+all five, verified locally against each image:
+
+| Server | PostGIS | Result |
+| --- | --- | --- |
+| PostgreSQL 14.9 | 3.3.4 | 6/6 |
+| PostgreSQL 15.8 | 3.4.3 | 6/6 |
+| PostgreSQL 16.4 | 3.4.3 | 6/6 |
+| PostgreSQL 17.5 | 3.5.2 | 6/6 |
+| PostgreSQL 18.4 | 3.6.4 | 6/6 |
+
+Note that the offline suite stays completely database-free: `psycopg` is needed only by the live
+script, which is why it lives in `requirements-live.txt` and not in `requirements-dev.txt`.
+
 ## Further reading
 
 The `docs_url` on each finding points at whichever of these is relevant.

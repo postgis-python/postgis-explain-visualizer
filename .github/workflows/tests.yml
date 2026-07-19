@@ -44,3 +44,58 @@ jobs:
             echo "--- $plan"
             python -m spatial_explain "$plan" --format json > /dev/null
           done
+
+  # The suite above is deliberately database-free: it runs against plans captured
+  # once from PostgreSQL 16 and checked in. This job covers what that cannot —
+  # PostgreSQL changes what EXPLAIN prints between major versions, and the text
+  # parser reconstructs a tree from that printout. Each server here is a real one,
+  # and every plan asserted against is genuine EXPLAIN (ANALYZE, BUFFERS) output.
+  live-postgres:
+    name: live (${{ matrix.postgis }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # PostGIS release paired with each supported PostgreSQL major.
+        postgis: ["14-3.3", "15-3.4", "16-3.4", "17-3.5", "18-3.6"]
+    services:
+      postgis:
+        image: postgis/postgis:${{ matrix.postgis }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-live.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-live.txt
+
+      - name: Verify against a real server
+        env:
+          PGEV_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+        run: python tests/live/verify_against_server.py --save-dir captured-plans
+
+      # Uploaded on failure so a version-specific plan can be diagnosed, and
+      # promoted into tests/fixtures/real_plans, without reproducing the matrix.
+      - name: Upload the captured plans
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plans-${{ matrix.postgis }}
+          path: captured-plans/
+          if-no-files-found: warn
